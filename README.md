@@ -58,7 +58,7 @@ The following features have been tested on the deployed application:
 
 The application is deployed using Vercel.
 
-**Live Demo:** Add your Vercel deployment URL here.
+**Live Demo:** (https://learnlift-secure.vercel.app/).
 
 ## Project Information
 
