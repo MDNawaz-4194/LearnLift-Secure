@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LearnLift - AI Study Tutor</title>
+<style>
+:root{--bg:#f6f4fb;--card:#fff;--ink:#1d1b26;--mut:#6b667a;--pri:#5b2a86;--ok:#2e8b57;--bad:#c0392b;--line:#e3deee}
+@media(prefers-color-scheme:dark){:root{--bg:#16131d;--card:#201c2b;--ink:#f1eef7;--mut:#a29cb4;--pri:#b58cf0;--line:#383248}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:linear-gradient(90deg,#3d1a5c,#7b2d6b);color:#fff;padding:18px 20px}
+header h1{margin:0;font-size:22px}header p{margin:4px 0 0;font-size:13px;opacity:.85}
+main{max-width:820px;margin:0 auto;padding:16px}
+nav{display:flex;gap:8px;margin-bottom:14px}
+nav button{flex:1;padding:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;cursor:pointer;font-weight:600}
+nav button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+#log{height:340px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:4px}
+.m{max-width:85%;padding:9px 12px;border-radius:12px;font-size:14px;line-height:1.45;white-space:pre-wrap}.m.u{position:relative;padding-bottom:30px}.edit-question{position:absolute;right:9px;bottom:5px;border:0;background:transparent;color:inherit;text-decoration:underline;font-size:11px;cursor:pointer;opacity:.9}.edit-panel{display:flex;flex-direction:column;gap:7px;min-width:min(300px,70vw)}.edit-panel textarea{width:100%;min-height:72px;resize:vertical;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--card);color:var(--ink)}.edit-actions{display:flex;gap:7px}.edit-actions button{padding:5px 10px;border:0;border-radius:7px;cursor:pointer}.edit-save{background:var(--pri);color:white}.edit-cancel{background:var(--line);color:var(--ink)}
+.u{align-self:flex-end;background:var(--pri);color:#fff}.b{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}
+.row{display:flex;gap:8px;margin-top:10px}
+input,select{flex:1;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font-size:14px}
+button.go{padding:10px 16px;border:0;border-radius:10px;background:var(--pri);color:#fff;font-weight:600;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{padding:6px 10px;border:1px solid var(--line);border-radius:20px;font-size:12px;cursor:pointer;background:var(--bg);color:var(--ink)}
+.opt{display:block;width:100%;text-align:left;margin:6px 0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);cursor:pointer;font-size:14px}
+.opt.ok{background:var(--ok);color:#fff}.opt.bad{background:var(--bad);color:#fff}
+.bar{height:12px;background:var(--line);border-radius:6px;overflow:hidden;margin:4px 0 12px}.bar i{display:block;height:100%;background:var(--pri)}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:10px;background:var(--pri);color:#fff;margin-right:6px}
+.hide{display:none}a{color:var(--pri)}small{color:var(--mut)}
+</style></head><body>
+<header><h1>LearnLift: AI Study Tutor</h1></header>
+<main>
+<nav><button id="t-chat" class="on">Tutor Chat</button><button id="t-quiz">Adaptive Quiz</button><button id="t-prog">My Progress</button></nav>
+
+<section id="chat" class="card">
+<div id="log"></div>
+<div class="chips" id="sugg"></div>
+<div class="row"><input id="q" placeholder="Ask any doubt on any subject..."><button class="go" id="send">Ask</button></div>
+<div class="card" style="margin:12px 0 0;padding:12px">
+<strong>AI Provider</strong>
+<p style="margin:8px 0 0;font-size:13px">Secure AI connection is managed by LearnLift. No API key is required in your browser.</p>
+<small id="keyStatus" aria-live="polite">Groq primary, Gemini backup. If AI services are unavailable, LearnLift uses its offline notes.</small>
+</div>
+</section>
+
+<section id="quiz" class="card hide">
+<div class="row" style="margin:0 0 10px"><input id="topic" list="tl" placeholder="Type ANY subject or topic, e.g. Indian history, Python, Economics"><datalist id="tl"><option value="Maths"><option value="Science"><option value="Computer"><option value="English Grammar"><option value="Accounts"><option value="Statistics"><option value="Finance"><option value="Economics"><option value="History"><option value="Geography"><option value="Political Science"></datalist><button class="go" id="start">Generate 15-question set</button></div>
+<div id="qbox"><small>Enter a subject or topic to generate 5 easy, 5 medium and 5 hard questions. Each answer includes an explanation.</small></div>
+</section>
+
+<section id="prog" class="card hide"><div id="pbox"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+// Add a chat message safely. This helper must exist before the welcome message is rendered.
+function add(kind, text){
+ const log=$('log');
+ if(!log) return null;
+ const node=document.createElement('div');
+ node.className='m '+(kind==='u'?'u':'b');
+ if(kind==='u'){
+  const label=document.createElement('span');label.className='question-text';label.textContent=String(text??'');node.appendChild(label);
+  const edit=document.createElement('button');edit.type='button';edit.className='edit-question';edit.textContent='Edit';
+  edit.title='Edit this question and regenerate the answer';
+  edit.addEventListener('click',()=>beginEditQuestion(node));node.appendChild(edit);
+ }else node.textContent=String(text??'');
+ log.appendChild(node);log.scrollTop=log.scrollHeight;return node;
+}
+function beginEditQuestion(node){
+ if($('send').disabled)return;
+ const current=node.querySelector('.question-text')?.textContent||'';
+ node.innerHTML='';const panel=document.createElement('div');panel.className='edit-panel';
+ const area=document.createElement('textarea');area.value=current;area.setAttribute('aria-label','Edit your question');
+ const actions=document.createElement('div');actions.className='edit-actions';
+ const save=document.createElement('button');save.type='button';save.className='edit-save';save.textContent='Save & regenerate';
+ const cancel=document.createElement('button');cancel.type='button';cancel.className='edit-cancel';cancel.textContent='Cancel';
+ actions.append(save,cancel);panel.append(area,actions);node.appendChild(panel);area.focus();area.setSelectionRange(area.value.length,area.value.length);
+ cancel.onclick=()=>{node.innerHTML='';const label=document.createElement('span');label.className='question-text';label.textContent=current;node.append(label);const b=document.createElement('button');b.type='button';b.className='edit-question';b.textContent='Edit';b.onclick=()=>beginEditQuestion(node);node.append(b)};
+ save.onclick=()=>{const revised=area.value.trim();if(revised)ask(revised,node)};
+ area.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter')save.click();if(e.key==='Escape')cancel.click()});
+}
+const KB=[
+{k:['photosynthesis'],a:'Photosynthesis is how plants make food. Chlorophyll in leaves captures sunlight, and the plant combines carbon dioxide + water to make glucose and release oxygen.\nEquation: 6CO2 + 6H2O + light -> C6H12O6 + 6O2.\nCheck yourself: where in the cell does it happen? (Answer: chloroplasts)'},
+{k:['pythagoras','right triangle','right-angled'],a:'Pythagoras theorem: in a right-angled triangle, hypotenuse^2 = base^2 + height^2.\nExample: sides 3 and 4 give hypotenuse = sqrt(9+16) = 5.\nTry: base 5, height 12. What is the hypotenuse?'},
+{k:['fraction'],a:'A fraction shows parts of a whole: numerator (top) / denominator (bottom).\nTo add fractions, make the denominators equal first. 1/2 + 1/3 = 3/6 + 2/6 = 5/6.\nTry: 2/5 + 1/10.'},
+{k:['percentage','percent'],a:'Percentage = (part / whole) x 100.\nExample: 18 out of 24 marks = 18/24 x 100 = 75%.\nTry: what is 20% of 350?'},
+{k:['algebra','equation','solve for x'],a:'In algebra, do the same operation on both sides to isolate x.\nExample: 2x + 6 = 14 -> 2x = 8 -> x = 4.\nTry: 3x - 5 = 16.'},
+{k:['gravity'],a:'Gravity is the force that pulls objects toward each other. On Earth it pulls everything toward the centre at about 9.8 m/s^2.\nThat is why a dropped ball falls. Heavier and lighter objects fall at the same rate when air resistance is ignored.'},
+{k:['water cycle'],a:'Water cycle: evaporation (sun heats water) -> condensation (vapour forms clouds) -> precipitation (rain/snow) -> collection (rivers, lakes, ground water), then it repeats.'},
+{k:['cell','mitochondria'],a:'The cell is the basic unit of life. Nucleus = control centre, mitochondria = energy (powerhouse), cell membrane = gatekeeper, chloroplasts (plants only) = photosynthesis.'},
+{k:['algorithm'],a:'An algorithm is a step-by-step set of instructions to solve a problem, like a recipe.\nExample: to find the largest number in a list, keep a "biggest so far" and compare each number to it.'},
+{k:['variable'],a:'A variable is a named box that stores a value in a program. Example: age = 15. You can change it later: age = 16. In algebra, a variable is a letter (like x) that stands for an unknown number.'},
+{k:['internet'],a:'The internet is a global network of connected computers. Your device sends a request, routers pass it along, and a server sends the page back as small data packets.'},
+{k:['study plan','timetable','how to study','exam'],a:'Quick study plan:\n1) Study in 25-minute focus blocks with 5-minute breaks.\n2) Start with your weakest subject (see My Progress).\n3) Practise questions daily, then revise mistakes.\n4) Sleep well before exams. Use the Adaptive Quiz tab to test yourself.'},
+{k:['newton','laws of motion','inertia'],a:"Newton's laws:\n1) Inertia: an object stays at rest or in uniform motion unless a force acts on it.\n2) F = m x a (force = mass x acceleration).\n3) Every action has an equal and opposite reaction.\nTry: what force gives a 5 kg object an acceleration of 2 m/s^2? (10 N)"},
+{k:['atom','proton','electron','neutron'],a:"An atom has a nucleus (protons + neutrons) with electrons orbiting around it. Protons are positive, electrons negative, neutrons neutral. Atomic number = number of protons; mass number = protons + neutrons."},
+{k:['acid','ph scale','base and alkali'],a:"The pH scale runs 0-14. Below 7 is acidic (lemon juice, pH ~2), 7 is neutral (pure water), above 7 is basic/alkaline (soap, pH ~10). Acid + base -> salt + water (neutralisation)."},
+{k:['kinetic energy','potential energy','conservation of energy'],a:"Kinetic energy = 1/2 m v^2 (energy of motion). Potential energy = m g h (stored energy due to height). Energy is never created or destroyed, only converted from one form to another."},
+{k:['ohm','electric current','resistance','circuit'],a:"Ohm's law: V = I x R (voltage = current x resistance). Example: 12 V across 4 ohm gives I = 3 A. In series, resistances add; in parallel, 1/R = 1/R1 + 1/R2."},
+{k:['chemical reaction','balancing equation','balance the equation'],a:"A chemical reaction turns reactants into products. Balance the equation so each element has the same number of atoms on both sides. Example: 2H2 + O2 -> 2H2O."},
+{k:['dna','heredity','genetics'],a:"DNA is the molecule carrying genetic information, shaped like a double helix with bases A-T and G-C. Genes are sections of DNA that code for traits, passed from parents to children (heredity)."},
+
+{k:['tenses','simple present','past tense','present perfect'],a:"Basic tenses:\nSimple present: She plays. Past: She played. Future: She will play.\nPresent continuous: She is playing. Present perfect: She has played.\nUse present perfect for past actions connected to now (I have finished my work)."},
+{k:['parts of speech','noun','verb','adjective','adverb','pronoun','preposition'],a:"8 parts of speech: noun (names), pronoun (replaces a noun), verb (action), adjective (describes a noun), adverb (describes a verb), preposition (shows relation: in, on), conjunction (joins: and, but), interjection (Wow!)."},
+{k:['subject-verb','subject verb agreement','agreement'],a:"The verb must agree with its subject in number. Singular subject -> singular verb (He runs). Plural subject -> plural verb (They run). Watch for: each, every, neither take a singular verb."},
+{k:['active voice','passive voice'],a:"Active: the subject does the action (The chef cooked the meal). Passive: the subject receives the action (The meal was cooked by the chef). Passive = form of 'be' + past participle."},
+{k:['essay','formal letter','paragraph writing','letter writing'],a:"Essay structure: introduction (hook + thesis), 2-3 body paragraphs (one idea each with an example), conclusion (restate and close). Formal letter: sender address, date, receiver, subject line, salutation, body, 'Yours faithfully/sincerely', name."},
+{k:['comma','punctuation','apostrophe'],a:"Comma: separates list items and clauses. Apostrophe: shows possession (Ravi's book) or contraction (it's = it is). Its (no apostrophe) = belonging to it. Full stop ends a statement; question mark ends a question."},
+
+{k:['accounting equation','assets and liabilities'],a:"Accounting equation: Assets = Liabilities + Owner's Equity.\nAssets = what the business owns, liabilities = what it owes, equity = owner's investment. Example: assets Rs 5,00,000, liabilities Rs 2,00,000 -> equity Rs 3,00,000."},
+{k:['debit','credit','golden rules','rules of accounting'],a:"Golden rules:\nPersonal account: debit the receiver, credit the giver.\nReal account: debit what comes in, credit what goes out.\nNominal account: debit expenses and losses, credit incomes and gains."},
+{k:['journal','ledger','trial balance'],a:"Flow of accounting: transaction -> journal entry (first record) -> ledger (grouped by account) -> trial balance (checks total debits = total credits) -> final accounts."},
+{k:['balance sheet','profit and loss','income statement','final accounts'],a:"Income statement (Profit & Loss) shows revenue minus expenses = profit for a period. Balance sheet shows assets, liabilities and equity at a point in time, and must balance."},
+{k:['depreciation'],a:"Depreciation spreads the cost of an asset over its useful life. Straight-line: (Cost - Scrap value) / Life. Example: (1,00,000 - 10,000) / 5 = Rs 18,000 per year."},
+
+{k:['demand','supply','equilibrium'],a:"Law of demand: higher price -> lower quantity demanded. Law of supply: higher price -> higher quantity supplied. Equilibrium is where the two curves meet (market-clearing price and quantity). A rise in demand shifts the curve right and raises price."},
+{k:['elasticity'],a:"Price elasticity of demand = % change in quantity demanded / % change in price. Greater than 1 = elastic (luxuries), less than 1 = inelastic (necessities like salt). Elasticity of 2 and a 10% price rise means demand falls 20%."},
+{k:['opportunity cost','scarcity'],a:"Scarcity means limited resources versus unlimited wants, so we must choose. Opportunity cost is the value of the next best alternative you give up. Example: studying 2 hours instead of working that earns Rs 400 has an opportunity cost of Rs 400."},
+{k:['monopoly','perfect competition','oligopoly','market structure'],a:"Perfect competition: many sellers, identical products, price takers. Monopoly: one seller, high barriers, price maker. Monopolistic competition: many sellers, differentiated products. Oligopoly: few big firms who depend on each other (telecom in India)."},
+{k:['gdp','gross domestic product','national income'],a:"GDP is the total market value of all final goods and services produced within a country in a year. GDP (expenditure) = C + I + G + (X - M). Real GDP adjusts for inflation; nominal GDP does not."},
+{k:['inflation','cpi','deflation'],a:"Inflation is a sustained rise in the general price level, measured by CPI. Causes: demand-pull (too much demand) and cost-push (higher input costs). Effects: money loses purchasing power. It is controlled mainly through monetary policy."},
+{k:['fiscal policy','monetary policy','repo rate','rbi','budget'],a:"Fiscal policy = government taxes and spending (the Budget). Monetary policy = central bank (RBI) controls money supply and interest rates, e.g. the repo rate. Higher repo rate -> costlier loans -> lower spending and inflation."},
+{k:['unemployment'],a:"Unemployment: people who want work but cannot find it. Types: frictional (between jobs), structural (skills mismatch), cyclical (recession), disguised (more workers than needed, common in Indian agriculture)."},
+{k:['microeconomics','macroeconomics','micro and macro'],a:"Microeconomics studies individual units: consumers, firms, markets and prices (demand, supply, costs). Macroeconomics studies the whole economy: GDP, inflation, unemployment, government policy."},
+
+{k:['median','measures of central tendency','mean median','mean, median'],a:"Mean = sum / count. Median = middle value after sorting. Mode = most frequent value. Example: 3, 7, 5, 9, 1 -> sorted 1,3,5,7,9, so median = 5 and mean = 5. Use median when there are extreme outliers."},
+{k:['standard deviation','variance','dispersion'],a:"Variance = average of squared deviations from the mean. Standard deviation = square root of variance. A larger SD means the data is more spread out. About 68% of normal data lies within 1 SD of the mean."},
+{k:['probability'],a:"Probability = favourable outcomes / total outcomes, between 0 and 1. Example: rolling an even number on a die = 3/6 = 0.5. For independent events, P(A and B) = P(A) x P(B). P(A or B) = P(A) + P(B) - P(A and B)."},
+{k:['normal distribution','bell curve','z-score','z score'],a:"The normal distribution is a symmetric bell curve centred on the mean. Z-score = (x - mean) / SD tells how many standard deviations a value is from the mean. About 68%, 95% and 99.7% of data lie within 1, 2 and 3 SD."},
+{k:['correlation','regression'],a:"Correlation (r, from -1 to +1) shows the strength and direction of a linear relationship. Regression fits a line y = a + bx to predict y from x. Correlation does not prove causation."},
+{k:['hypothesis','p-value','p value','null hypothesis'],a:"Hypothesis test: set a null hypothesis (no effect), collect data, compute a p-value. If p < significance level (usually 0.05) we reject the null. The p-value is the chance of seeing data this extreme if the null were true."},
+{k:['sampling','sample and population','population and sample'],a:"Population = the whole group studied; sample = a smaller group drawn from it. Random sampling gives every member an equal chance and reduces bias. Larger samples give more reliable estimates."},
+
+{k:['corporate finance'],a:"Corporate finance deals with how companies raise and use money to maximise shareholder value. Three core decisions:\n1) Investment (capital budgeting): which projects to take, using NPV/IRR.\n2) Financing (capital structure): debt vs equity mix.\n3) Dividend/working-capital decisions: how profits are used and daily cash is managed."},
+{k:['time value','present value','future value','compound interest'],a:"Time value of money: Rs 1 today is worth more than Rs 1 later. Future value = PV x (1 + r)^n. Present value = FV / (1 + r)^n. Example: Rs 1,100 received in 1 year at 10% has PV = 1,100 / 1.10 = Rs 1,000."},
+{k:['npv','irr','net present value','capital budgeting'],a:"NPV = sum of discounted cash inflows minus initial investment. Accept a project if NPV > 0. IRR is the discount rate that makes NPV = 0; accept if IRR is greater than the required return. NPV is generally the more reliable rule."},
+{k:['wacc','cost of capital'],a:"WACC (weighted average cost of capital) = E/V x Re + D/V x Rd x (1 - tax). It is the average rate a firm pays to finance its assets, and is used as the discount rate for projects of average risk."},
+{k:['diversification','risk and return','beta','portfolio'],a:"Higher expected return usually means higher risk. Diversification (holding many assets) reduces unsystematic risk, but not market risk. Beta measures sensitivity to the market: beta > 1 = more volatile than the market."},
+{k:['stock','bond','shares','equity market'],a:"A share (stock) gives part-ownership and a claim on profits (dividends, price gains) with higher risk. A bond is a loan to a government or company paying fixed interest, usually lower risk. Bond prices fall when interest rates rise."},
+{k:['current ratio','financial ratio','debt equity','return on equity','profitability ratio','liquidity'],a:"Current ratio = current assets / current liabilities (liquidity; around 2 is healthy). Debt-equity ratio = debt / equity (leverage). Net profit margin = net profit / sales (profitability). Return on equity = net profit / shareholders' equity."},
+{k:['capital structure','leverage'],a:"Capital structure is the mix of debt and equity a firm uses. Debt is cheaper (interest is tax-deductible) but adds default risk. Leverage magnifies both gains and losses to shareholders."},
+{k:['working capital'],a:"Working capital = current assets - current liabilities. It measures a firm's ability to fund day-to-day operations. Managing it means balancing cash, inventory, receivables and payables."},
+{k:['cash flow'],a:"Cash flow tracks the actual cash entering and leaving a business, split into operating, investing and financing activities. A firm can be profitable on paper yet run out of cash, so cash flow matters for survival."},
+{k:['dividend'],a:"A dividend is a share of profit paid to shareholders. Firms can pay dividends or retain earnings to reinvest. Growing firms often pay little; mature firms pay more."}
+,{k:['history','historical method','sources of history'],a:"History studies the human past using evidence. Primary sources come from the time being studied (letters, coins, inscriptions, official records); secondary sources interpret primary evidence (textbooks and later research). Historians compare sources, check context and bias, and build explanations supported by evidence."}
+,{k:['indus valley','harappan','harappa','mohenjo daro'],a:"The Indus Valley (Harappan) civilisation flourished in parts of present-day Pakistan and north-western India. Major sites include Harappa, Mohenjo-daro, Dholavira and Lothal. Common features include planned streets, drainage systems, standardised weights, craft production and long-distance trade. Its script remains undeciphered."}
+,{k:['vedic period','rigveda','later vedic'],a:"The Vedic period is studied through texts such as the Rigveda and later Vedic literature. Early Vedic society was largely pastoral, while agriculture and settled communities became more important over time. Social, political and religious institutions changed across the period; avoid treating it as one unchanging society."}
+,{k:['maurya','ashoka','arthashastra','chandragupta maurya'],a:"The Mauryan Empire was founded by Chandragupta Maurya in the late 4th century BCE. Ashoka, one of its best-known rulers, promoted dhamma after the Kalinga war and communicated his policies through inscriptions. The Arthashastra is an important text on statecraft traditionally associated with Kautilya."}
+,{k:['mughal','akbar','mansabdari','mughal empire'],a:"The Mughal Empire was established in the Indian subcontinent by Babur after the First Battle of Panipat (1526). Akbar expanded and consolidated the empire, developed the mansabdari administrative system and pursued policies of imperial integration. Mughal rule varied across regions and changed under later emperors."}
+,{k:['indian freedom movement','freedom struggle','independence movement','quit india','non cooperation','civil disobedience'],a:"India's freedom movement involved many organisations, leaders, regions and methods. Major mass movements included Non-Cooperation (1920–22), Civil Disobedience (1930 onward) and Quit India (1942). Alongside these were revolutionary, peasant, workers', tribal, reform and constitutional political efforts. Independence came in 1947 with Partition."}
+,{k:['french revolution','1789 revolution'],a:"The French Revolution began in 1789 amid fiscal crisis, social inequality and political conflict. It challenged absolute monarchy and privilege, introduced ideas of citizenship and popular sovereignty, and passed through several phases, including the Republic and the Reign of Terror. Its effects spread across Europe and beyond."}
+,{k:['world war 1','first world war','world war i'],a:"World War I (1914–1918) involved complex causes, including militarism, alliances, imperial rivalries and nationalism. The assassination of Archduke Franz Ferdinand was the immediate trigger. The war reshaped borders and empires, caused immense human suffering and contributed to political upheavals and the Treaty of Versailles."}
+,{k:['world war 2','second world war','world war ii'],a:"World War II (1939–1945) grew from unresolved post-World War I tensions, aggressive expansionism and failures of collective security. It involved the Allied and Axis powers, ended with the defeat of the Axis, and led to major changes including the United Nations, decolonisation movements and a new global power balance."}
+,{k:['latitude','longitude','equator','prime meridian'],a:"Latitude measures distance north or south of the Equator (0°), while longitude measures distance east or west of the Prime Meridian (0°). Together they help locate places on Earth. Lines of latitude are parallel; lines of longitude meet at the poles."}
+,{k:['weather','climate','monsoon'],a:"Weather is the short-term condition of the atmosphere; climate is the long-term pattern, usually assessed over decades. India's climate is strongly influenced by the monsoon, seasonal wind reversal, relief, distance from the sea and regional pressure systems. Rainfall varies widely across the country."}
+,{k:['plate tectonics','tectonic plates','earthquake','volcano'],a:"Plate tectonics explains how Earth's lithospheric plates move over the mantle. At convergent boundaries plates collide, at divergent boundaries they move apart, and at transform boundaries they slide past each other. These interactions can cause earthquakes, volcanoes, mountain building and ocean trenches."}
+,{k:['river','drainage system','tributary','delta'],a:"A river system includes a main river and its tributaries, flowing through a drainage basin. Erosion, transportation and deposition shape valleys, floodplains and deltas. A delta forms where a river deposits sediment near its mouth; an estuary is a tidal river mouth where fresh and seawater mix."}
+,{k:['indian geography','physical divisions of india','himalayas','peninsular plateau'],a:"India's major physical divisions are the Himalayan Mountains, Northern Plains, Peninsular Plateau, Indian Desert, Coastal Plains and Islands. Their geology, relief and climate influence rivers, agriculture, settlement, transport and biodiversity."}
+,{k:['population density','demography','migration','urbanisation'],a:"Population density is the number of people per unit area. Demography studies population size, composition and change through fertility, mortality and migration. Urbanisation is the increasing share of people living in towns and cities; it creates opportunities and pressures on housing, transport, water and services."}
+,{k:['natural resources','renewable resources','sustainable development'],a:"Natural resources include land, water, forests, minerals and energy sources. Renewable resources can replenish naturally if managed well; non-renewable resources form very slowly. Sustainable development aims to meet present needs while protecting the ability of future generations to meet theirs."}
+,{k:['constitution','indian constitution','preamble'],a:"The Constitution of India is the supreme legal framework for the country's government. Its Preamble describes India as a sovereign, socialist, secular, democratic republic and sets goals including justice, liberty, equality and fraternity. The Constitution establishes institutions, distributes powers and protects rights."}
+,{k:['fundamental rights','directive principles','fundamental duties'],a:"The Indian Constitution provides Fundamental Rights in Part III, Directive Principles of State Policy in Part IV and Fundamental Duties in Part IVA. Rights are legally enforceable; Directive Principles guide the state in policy-making; Fundamental Duties describe civic responsibilities. They have distinct constitutional roles."}
+,{k:['parliament','lok sabha','rajya sabha','legislature'],a:"India's Parliament consists of the President and two Houses: Lok Sabha and Rajya Sabha. The Lok Sabha is directly elected and has a central role in forming the Union government. The Rajya Sabha represents the states and union territories and is a permanent House, with members retiring in rotation."}
+,{k:['president of india','prime minister','council of ministers','executive'],a:"At the Union level, the President is the constitutional head of state. The Prime Minister leads the Council of Ministers, which exercises executive authority and is collectively responsible to the Lok Sabha. The President generally acts on the aid and advice of the Council, subject to constitutional provisions."}
+,{k:['judiciary','supreme court','judicial review','high court'],a:"India's independent judiciary interprets the Constitution and laws. The Supreme Court is the highest court, with High Courts and subordinate courts below it. Judicial review allows courts to examine whether laws and government actions comply with the Constitution."}
+,{k:['federalism','centre state relations','seventh schedule'],a:"Federalism divides governmental powers between levels of government. India's Constitution distributes legislative subjects among the Union List, State List and Concurrent List in the Seventh Schedule. The system combines a strong Union with constitutionally recognised state governments."}
+,{k:['democracy','political parties','elections','election commission'],a:"Democracy is a system in which people participate in public decision-making, directly or through elected representatives. In India, the Election Commission of India administers elections to Parliament, state legislatures and the offices of President and Vice-President. Political parties organise political competition and present policy programmes."}
+,{k:['secularism','social justice','equality before law'],a:"Constitutional secularism in India means the state does not establish an official religion and must treat religions according to constitutional principles. Equality before law is guaranteed by Article 14. These principles operate alongside protections for religious freedom and minority rights."}
+
+];
+const SUG=['Explain corporate finance','What caused World War 1?','Explain the Indian Constitution','What is plate tectonics?','How does photosynthesis work?'];
+function localReply(t){t=t.toLowerCase();
+ for(const e of KB) if(e.k.some(k=>new RegExp('\\b'+k).test(t))) return e.a;
+ if(/^(hi|hello|hey)\b/.test(t)) return 'Hello! I am LearnLift, your personal study tutor. Ask me a question or try the Adaptive Quiz.';
+ return 'I could not reach the AI service for this question, and my offline notes did not have a match. Please wait a few seconds and ask again, or try a specific term (for example NPV, depreciation, standard deviation, elasticity or passive voice).';}
+const SYS={role:'system',content:'You are LearnLift, a friendly and natural study tutor for school and college students in India. Reply like a helpful human tutor having a conversation. Use simple, clear sentences in natural paragraphs. Do not use Markdown formatting, headings, bold or italic text, asterisks, hash symbols, numbered lists, bullet points, decorative separators, or labels such as Step-by-step, Short Example, or Practice Question. Do not force a practice question at the end unless the student asks for one. Explain the idea directly and include an example naturally in the paragraph when useful. Keep the answer concise but complete, usually under 120 words. Use plain text only.'};
+let hist=[],lastProvider='Secure backend';
+async function llm(messages,onChunk=()=>{},maxTokens=450){
+ const controller=new AbortController();
+ const isQuiz=maxTokens>450;
+ const timer=setTimeout(()=>controller.abort(),isQuiz?26000:14000);
+ try{
+  const response=await fetch('/api/ai',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
+   body:JSON.stringify({messages,maxTokens})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'AI service unavailable ('+response.status+')');
+  if(typeof data.answer!=='string'||!data.answer.trim())throw new Error('AI service returned an empty response');
+  lastProvider=data.provider||'Secure backend';onChunk(data.answer);return data.answer.trim();
+ }finally{clearTimeout(timer)}
+}
+function cleanTutorText(text){
+ const slash=String.fromCharCode(92);
+ return String(text||'').replaceAll(slash+'(','').replaceAll(slash+')','')
+  .replaceAll('\\[','').replaceAll('\\]','').replace(/\$\$?/g,'')
+  .replace(/\*\*(.*?)\*\*/g,'$1').replace(/\*(.*?)\*/g,'$1')
+  .replace(/^\s*\d+[.)]\s*/gm,'').replace(/^\s*[-•]\s*/gm,'')
+  .replaceAll('÷',' divided by ').replace(/\s{2,}/g,' ').trim();
+}
+async function ask(t, editedNode=null){
+ t=t.trim();if(!t||$('send').disabled)return;
+ $('q').value='';let msgs;
+ if(editedNode){
+  // Editing a previous question creates a new branch: remove later turns and regenerate from this point.
+  const bubbles=[...$('log').children],at=bubbles.indexOf(editedNode);
+  if(at<0)return;
+  for(let i=bubbles.length-1;i>at;i--)bubbles[i].remove();
+  const userTurn=[...$('log').children].filter(n=>n.classList.contains('u')).indexOf(editedNode);
+  const histIndex=userTurn*2;
+  hist=hist.slice(0,histIndex);hist.push({role:'user',content:t});
+  editedNode.innerHTML='';const label=document.createElement('span');label.className='question-text';label.textContent=t;editedNode.append(label);
+  const edit=document.createElement('button');edit.type='button';edit.className='edit-question';edit.textContent='Edit';edit.title='Edit this question and regenerate the answer';edit.onclick=()=>beginEditQuestion(editedNode);editedNode.append(edit);
+  msgs=[SYS,...hist.slice(0,-1).slice(-6),{role:'user',content:t}];
+ }else{
+  add('u',t);msgs=[SYS,...hist.slice(-6),{role:'user',content:t}];hist.push({role:'user',content:t});
+ }
+ const bub=add('b','Thinking...');$('send').disabled=true;$('send').textContent='Thinking...';
+ try{
+  const answer=await llm(msgs,(partial)=>{bub.textContent=(partial?cleanTutorText(partial):'Thinking...')+(partial?' ▌':'');$('log').scrollTop=1e9;});
+  hist.push({role:'assistant',content:answer});bub.textContent=cleanTutorText(answer);
+ }catch(e){const fallback=localReply(t);bub.textContent=fallback;hist.push({role:'assistant',content:fallback});}
+ finally{$('send').disabled=false;$('send').textContent='Ask';$('log').scrollTop=1e9;}
+}
+$('send').onclick=()=>ask($('q').value);$('q').onkeydown=e=>{if(e.key==='Enter')ask($('q').value)};
+SUG.forEach(s=>{const c=document.createElement('span');c.className='chip';c.textContent=s;c.onclick=()=>ask(s);$('sugg').appendChild(c)});
+add('b',"Hi! I'm LearnLift, your personal AI study tutor. Ask me anything about your subjects, practise with adaptive quizzes, and track your learning progress. Let's learn together!");
+
+// QUIZ: [subject, level, question, options, answerIndex, explanation]
+const Q=[
+['Maths',1,'What is 3/4 + 1/4?',['1','1/2','4/8','3/16'],0,'Same denominator: (3+1)/4 = 1.'],
+['Maths',1,'What is 25% of 80?',['10','20','25','40'],1,'25% = 1/4, and 80/4 = 20.'],
+['Maths',2,'Solve: 2x + 5 = 17',['x=5','x=6','x=11','x=12'],1,'2x = 12, so x = 6.'],
+['Maths',2,'A shirt costs Rs 500 with 20% discount. Final price?',['Rs 400','Rs 420','Rs 450','Rs 480'],0,'20% of 500 = 100, so 500-100 = 400.'],
+['Maths',3,'Hypotenuse of a right triangle with sides 5 and 12?',['11','13','15','17'],1,'sqrt(25+144) = sqrt(169) = 13.'],
+['Maths',3,'If x^2 - 9 = 0, which are the values of x?',['3 only','-3 only','3 and -3','9 and -9'],2,'x^2 = 9, so x = 3 or -3.'],
+['Science',1,'Which gas do plants release in photosynthesis?',['Oxygen','Carbon dioxide','Nitrogen','Hydrogen'],0,'Plants take in CO2 and release O2.'],
+['Science',1,'Which organelle is the powerhouse of the cell?',['Nucleus','Mitochondria','Ribosome','Vacuole'],1,'Mitochondria release energy from food.'],
+['Science',2,'What is the value of g on Earth (approx)?',['4.9 m/s^2','9.8 m/s^2','98 m/s^2','1.6 m/s^2'],1,'Acceleration due to gravity is about 9.8 m/s^2.'],
+['Science',2,'Which step of the water cycle forms clouds?',['Evaporation','Condensation','Precipitation','Collection'],1,'Vapour cools and condenses into droplets.'],
+['Science',3,'Why does a ball and a feather fall together in a vacuum?',['Gravity is zero','No air resistance','Feather is heavier','Ball is lighter'],1,'Without air resistance, all objects accelerate equally.'],
+['Science',3,'Chlorophyll mainly absorbs which light colours?',['Green','Red and blue','Yellow','White'],1,'It reflects green, which is why leaves look green.'],
+['Computer',1,'What is an algorithm?',['A virus','Step-by-step instructions','A keyboard','A website'],1,'It is a sequence of steps to solve a problem.'],
+['Computer',1,'Which is an input device?',['Monitor','Printer','Keyboard','Speaker'],2,'A keyboard sends data into the computer.'],
+['Computer',2,'In "age = 15", what is "age"?',['A loop','A variable','A function','A comment'],1,'It is a named storage location.'],
+['Computer',2,'What does URL stand for?',['Uniform Resource Locator','Universal Run Link','United Router List','User Reference Label'],0,'It is the address of a web resource.'],
+['Computer',3,'What does a loop do in a program?',['Stops it','Repeats instructions','Deletes data','Prints once'],1,'Loops repeat a block of code.'],
+['Computer',3,'Which is a way to find the largest number in a list?',['Sort and pick the last, or scan keeping a max','Add all numbers','Count items only','Reverse text'],0,'Scan with a running maximum, or sort.'],
+['English',1,'Choose the correct sentence.',['She go to school.','She goes to school.','She going to school.','She gone to school.'],1,'A third person singular subject takes -s/-es.'],
+['English',2,'Passive voice of "She writes a letter" is:',['A letter is written by her.','A letter was written by her.','A letter is being written by her.','A letter writes her.'],0,'Present simple passive: is/are + past participle.'],
+['English',3,'Which sentence is punctuated correctly?',["Its a sunny day, isn't it?","It's a sunny day, isn't it?","Its' a sunny day isnt it?","It's a sunny day isn't it"],1,"It's means it is, and a tag question needs a comma."],
+['Accounts',1,'The accounting equation is:',['Assets = Liabilities + Equity','Assets = Income - Expenses','Equity = Assets + Liabilities','Liabilities = Assets + Equity'],0,'Assets are funded by liabilities or owner equity.'],
+['Accounts',2,'Golden rule for a real account:',['Debit what comes in, credit what goes out','Debit the giver, credit the receiver','Debit incomes, credit expenses','Credit what comes in'],0,'Real accounts: debit what comes in, credit what goes out.'],
+['Accounts',3,'Machine cost Rs 1,00,000, life 5 years, scrap Rs 10,000. Annual straight-line depreciation?',['Rs 18,000','Rs 20,000','Rs 22,000','Rs 10,000'],0,'(1,00,000 - 10,000) / 5 = 18,000.'],
+['Economics',1,'If price rises (other things constant), quantity demanded generally:',['Falls','Rises','Stays the same','Doubles'],0,'Law of demand: price and quantity demanded move in opposite directions.'],
+['Economics',2,'Which is a macroeconomic topic?',['Price of one product','Inflation in the whole economy','A firm output decision','Consumer choice between two goods'],1,'Macroeconomics studies the economy as a whole.'],
+['Economics',3,'Price elasticity of demand is 2. A 10% price rise causes quantity demanded to:',['Fall 20%','Fall 5%','Rise 20%','Fall 2%'],0,'% change in quantity = 2 x 10% = 20% fall.'],
+['Statistics',1,'Median of 3, 7, 5, 9, 1?',['5','3','7','9'],0,'Sorted 1,3,5,7,9: the middle value is 5.'],
+['Statistics',2,'Mean of 4, 8, 6, 10, 12?',['8','7','9','10'],0,'Sum 40 / 5 numbers = 8.'],
+['Statistics',3,'A larger standard deviation means the data is:',['More spread out','Closer to the mean','All equal','Always negative'],0,'Standard deviation measures spread.'],
+['Finance',1,'Money today is worth more than the same amount later because of:',['Time value of money','Depreciation','Dividends','Tax slabs'],0,'Money today can be invested to earn a return.'],
+['Finance',2,'Present value of Rs 1,100 received in 1 year at 10%?',['Rs 1,000','Rs 990','Rs 1,210','Rs 1,100'],0,'1,100 / 1.10 = 1,000.'],
+['Finance',3,'A project is usually accepted if its NPV is:',['Positive','Negative','Exactly its cost','Below the discount rate'],0,'Positive NPV creates value above the required return.']
+,['History',1,'Which civilisation is associated with planned cities such as Harappa and Mohenjo-daro?',['Indus Valley','Roman','Mayan','Inca'],0,'Harappa and Mohenjo-daro were major Harappan urban centres.'],
+['History',2,'Who founded the Mauryan Empire?',['Ashoka','Chandragupta Maurya','Harsha','Kanishka'],1,'Chandragupta Maurya founded the Mauryan Empire in the late 4th century BCE.'],
+['History',3,'Which event is commonly treated as the immediate trigger of World War I?',['Treaty of Versailles','Assassination of Archduke Franz Ferdinand','Russian Revolution','Fall of Berlin'],1,'The assassination in Sarajevo in June 1914 triggered the July Crisis.'],
+['Geography',1,'What is the 0° line of latitude called?',['Tropic of Cancer','Equator','Prime Meridian','Arctic Circle'],1,'The Equator is the reference line for latitude at 0°.'],
+['Geography',2,'Which process forms a river delta?',['Erosion only','Deposition of sediment near a river mouth','Volcanic eruption','Glacial melting only'],1,'A delta forms as a river deposits sediment where it enters a sea or lake.'],
+['Geography',3,'At which plate boundary do two tectonic plates move apart?',['Convergent','Divergent','Transform','Collision-only'],1,'Divergent boundaries are where plates separate and new crust may form.'],
+['Political Science',1,'Which part of the Indian Constitution begins with “We, the people of India”?',['Preamble','Part III','Schedule 7','Article 368'],0,'Those words begin the Preamble.'],
+['Political Science',2,'Which House of Parliament is directly elected by citizens?',['Rajya Sabha','Lok Sabha','Both are directly elected','Neither'],1,'Members of the Lok Sabha are directly elected.'],
+['Political Science',3,'Which constitutional mechanism allows courts to examine whether laws comply with the Constitution?',['Collective responsibility','Judicial review','Ordinance','Question Hour'],1,'Judicial review is the courts’ power to assess constitutional validity.'],
+
+];
+const RES={Maths:['Khan Academy Maths','https://www.khanacademy.org/math'],Science:['Khan Academy Science','https://www.khanacademy.org/science'],Computer:['Khan Academy Computing','https://www.khanacademy.org/computing']};
+const ALIAS={maths:'Maths',math:'Maths',mathematics:'Maths',science:'Science',computer:'Computer',english:'English','english grammar':'English',accounts:'Accounts',accounting:'Accounts',economics:'Economics',micro:'Economics',macro:'Economics',microeconomics:'Economics',macroeconomics:'Economics',statistics:'Statistics',stats:'Statistics',finance:'Finance','corporate finance':'Finance',history:'History',hist:'History',geography:'Geography',geo:'Geography','political science':'Political Science',politics:'Political Science','civics':'Political Science'};
+let S={lvl:{},st:{},streak:{}};
+try{const x=JSON.parse(localStorage.getItem('learnlift2'));if(x)S=x}catch(e){}
+const save=()=>{try{localStorage.setItem('learnlift2',JSON.stringify(S))}catch(e){}};
+function ensure(s){if(!S.lvl[s]){S.lvl[s]=1;S.st[s]={c:0,t:0};S.streak[s]=0}}
+function normQuestion(q){return String(q||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()}
+function seenSet(s){if(!S.seen)S.seen={};if(!Array.isArray(S.seen[s]))S.seen[s]=[];return new Set(S.seen[s])}
+function markSeen(s,q){if(!S.seen)S.seen={};if(!Array.isArray(S.seen[s]))S.seen[s]=[];const k=normQuestion(q);if(k&&!S.seen[s].includes(k))S.seen[s].push(k);save()}
+function validQuestion(o){return o&&typeof o.q==='string'&&o.q.trim().length>=8&&Array.isArray(o.options)&&o.options.length===4&&o.options.every(x=>typeof x==='string'&&x.trim())&&new Set(o.options.map(x=>x.trim().toLowerCase())).size===4&&Number.isInteger(o.answer)&&o.answer>=0&&o.answer<4&&typeof o.explanation==='string'&&o.explanation.trim().length>0}
+async function genBatchQ(s,l,count,used){
+ const d=['easy','medium','hard'][l-1];
+ const prompt='Create exactly '+count+' DISTINCT '+d+' multiple-choice questions for students on '+s+'. Do not repeat or paraphrase these already-used questions: '+Array.from(used).slice(-80).join(' | ')+'. Return ONLY JSON in this exact shape: {"questions":[{"q":"...","options":["...","...","...","..."],"answer":0,"explanation":"Explain the concept and solution briefly."}]}. Four plausible options, one correct answer, answer is 0-based. Vary answer positions. No duplicate concepts or question wording.';
+ const raw=await llm([{role:'system',content:'Return only valid JSON. No markdown. You must include all requested questions and complete every field.'},{role:'user',content:prompt}],()=>{},3000);
+ const match=raw.match(/\{[\s\S]*\}/);if(!match)throw new Error('No quiz JSON');
+ const parsed=JSON.parse(match[0]);if(!Array.isArray(parsed.questions))throw new Error('Invalid quiz batch');
+ const out=[],local=new Set(used);
+ for(const o of parsed.questions){if(!validQuestion(o))continue;const k=normQuestion(o.q);if(!k||local.has(k))continue;local.add(k);out.push([s,l,o.q,o.options,o.answer,o.explanation]);if(out.length===count)break;}
+ if(out.length<count)throw new Error('Not enough unique AI questions');return out;
+}
+function bankBatchQ(s,l,count,used){const k=ALIAS[s]||s;const pool=Q.filter(q=>q[0].toLowerCase()===String(k).toLowerCase()&&q[1]===l&&!used.has(normQuestion(q[2])));return pool.sort(()=>Math.random()-.5).slice(0,count)}
+function answerBatch(s,q,j,card){
+ const ok=j===q[4];card.querySelectorAll('.opt').forEach((x,k)=>{x.disabled=true;if(k===q[4])x.classList.add('ok');else if(k===j)x.classList.add('bad')});
+ const m=document.createElement('div');m.className='quiz-feedback';m.style.cssText='margin:9px 0 16px;padding:10px;border-radius:9px;background:var(--soft,#f3f5f8)';
+ const correct=q[3][q[4]];m.innerHTML='<b style="color:'+(ok?'var(--ok)':'var(--bad)')+'">'+(ok?'Correct!':'Not quite.')+'</b><br>';
+ if(!ok){const a=document.createElement('div');a.textContent='Correct answer: '+correct;m.appendChild(a)}
+ const ex=document.createElement('div');ex.textContent='Solution: '+(q[5]||'Review the concept and compare the correct option with the question.');m.appendChild(ex);card.appendChild(m);
+ S.st[s].t++;if(ok){S.st[s].c++;S.streak[s]++;}else S.streak[s]=0;save();
+}
+let quizRun={subject:'',level:1,questions:[],index:0,failed:[]};
+async function loadQuizLevel(level){
+ const s=quizRun.subject, b=$('qbox'), seen=seenSet(s);
+ quizRun.level=level;quizRun.index=0;quizRun.questions=[];
+ b.innerHTML='<small>Preparing Level '+level+' – '+['','Easy','Medium','Hard'][level]+': 5 fresh questions. Thinking...</small>';
+ let batch=[],aiError='';
+ try{batch=await genBatchQ(s,level,5,seen)}catch(e){aiError=(e&&e.message)?e.message:String(e);console.error('LearnLift AI quiz generation failed:',e);batch=bankBatchQ(s,level,5,seen);quizRun.failed.push(level)}
+ const used=new Set(seen);
+ for(const q of batch){const key=normQuestion(q[2]);if(!key||used.has(key))continue;used.add(key);quizRun.questions.push(q)}
+ if(quizRun.questions.length<5){const available=quizRun.questions.length;b.innerHTML='<div><b>Not enough fresh questions for this level.</b><p>LearnLift needs 5 unique questions but could prepare only '+available+'.</p><p><small>AI generation: '+(aiError?'Failed ('+aiError.replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))+')':'returned fewer than 5 valid questions')+'. The offline bank also has too few unused questions for this subject and level.</small></p><button class="go" id="retryQuiz">Try generating again</button></div>';const retry=$('retryQuiz');retry.onclick=()=>loadQuizLevel(level);return}
+ renderQuizQuestion();
+}
+function renderQuizQuestion(){
+ const b=$('qbox'), qs=quizRun.questions, i=quizRun.index, level=quizRun.level;
+ b.innerHTML='';
+ const heading=document.createElement('p');heading.innerHTML='<b>Level '+level+' – '+['','Easy','Medium','Hard'][level]+'</b><br><small>Question '+(i+1)+' of '+qs.length+'. Complete this level to unlock the next one.</small>';b.appendChild(heading);
+ const q=qs[i],card=document.createElement('div');card.className='card quiz-question';card.style.cssText='margin:10px 0;padding:14px';
+ const p=document.createElement('p');p.textContent=q[2];card.appendChild(p);
+ q[3].forEach((o,j)=>{const x=document.createElement('button');x.className='opt';x.textContent=o;x.onclick=()=>{if(card.dataset.answered)return;card.dataset.answered='1';answerBatch(quizRun.subject,q,j,card);const next=document.createElement('button');next.className='go';next.style.marginTop='12px';next.textContent=i+1<qs.length?'Next question':'Complete level';next.onclick=()=>{if(i+1<qs.length){quizRun.index++;renderQuizQuestion()}else finishQuizLevel()};card.appendChild(next)};card.appendChild(x)});
+ b.appendChild(card);markSeen(quizRun.subject,q[2]);
+}
+function finishQuizLevel(){
+ const b=$('qbox'),level=quizRun.level;
+ b.innerHTML='<p><b>Level '+level+' cleared!</b> You have completed '+quizRun.questions.length+' questions in this level.</p>';
+ if(level<3){const next=document.createElement('button');next.className='go';next.textContent='Move to Level '+(level+1)+' – '+['','Easy','Medium','Hard'][level+1];next.onclick=()=>loadQuizLevel(level+1);b.appendChild(next)}
+ else{const done=document.createElement('p');done.textContent='Congratulations! You have completed all three difficulty levels.';b.appendChild(done);const again=document.createElement('button');again.className='go';again.textContent='Start another quiz';again.onclick=nextQ;b.appendChild(again)}
+}
+async function nextQ(){
+ const raw=$('topic').value.trim(),s=raw.toLowerCase();if(!s){$('qbox').innerHTML='<small>Please type a subject or topic first.</small>';return}
+ const btn=$('start'); if(btn.disabled)return;
+ btn.disabled=true;btn.textContent='Preparing questions...';
+ try{ensure(s);quizRun={subject:s,level:1,questions:[],index:0,failed:[]};await loadQuizLevel(1)}
+ catch(err){$('qbox').textContent='The quiz could not be prepared. Please try again.';console.error('LearnLift quiz error:',err)}
+ finally{btn.disabled=false;btn.textContent='Generate 15-question set'}
+}
+$('start').onclick=nextQ;
+function prog(){let h='',worst=null,wa=2;const ks=Object.keys(S.st);
+ for(const s of ks){const {c,t}=S.st[s],a=t?Math.round(c/t*100):0;if(t&&c/t<wa){wa=c/t;worst=s}
+  h+='<b class="n"></b> <small>'+c+'/'+t+' correct | Level '+S.lvl[s]+'/3</small><div class="bar"><i style="width:'+a+'%"></i></div>'}
+ h+=worst?'<p><b>Recommendation:</b> revise <b class="w"></b> next. <a id="rl" target="_blank" rel="noopener">Free lessons on Khan Academy</a> (also try DIKSHA and SWAYAM).</p>':'<p>Answer a few quiz questions on any topic to get personalized recommendations.</p>';
+ h+='<button class="go" id="rst">Reset progress</button>';$('pbox').innerHTML=h;
+ $('pbox').querySelectorAll('.n').forEach((e,i)=>e.textContent=ks[i]);
+ if(worst){$('pbox').querySelector('.w').textContent=worst;$('rl').href='https://www.khanacademy.org/search?page_search_query='+encodeURIComponent(worst)}
+ $('rst').onclick=()=>{localStorage.removeItem('learnlift2');location.reload()}}
+const tabs={chat:'t-chat',quiz:'t-quiz',prog:'t-prog'};
+for(const k in tabs)$(tabs[k]).onclick=()=>{for(const j in tabs){$(j).classList.toggle('hide',j!=k);$(tabs[j]).classList.toggle('on',j==k)}if(k=='prog')prog()};
+</script></body></html>
